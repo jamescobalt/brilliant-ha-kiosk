@@ -101,14 +101,25 @@ class LoadControl:
         """Brilliant's Smart Dimmers and Smart Plugs. They belong to no panel:
         every panel reaches them over Bluetooth mesh. {id: {variable: value}} of those that can be
         switched, with "is_plug" added. None when the bus has no mesh device to read: that is not
-        the same as a mesh device that lists none. Read-only: nothing is sent to the devices."""
+        the same as a mesh device that lists none. Read-only: nothing is sent to the devices.
+
+        A Smart Plug is two peripherals: <id>, of the type SMART_PLUG, with its settings, and
+        <id>_0, its outlet. Set up as a light in Brilliant's app, the outlet looks like a light
+        that cannot be dimmed (27), else it is of the type 40 and has no level at all."""
         dev = self.device(MESH_DEVICE)
         if dev is None:
             return None
-        found = {name: {**{k: x.value for k, x in (p.variables or {}).items()},
-                        "is_plug": p.peripheral_type == SMART_PLUG}
-                 for name, p in (dev.peripherals or {}).items() if p}
-        return {name: v for name, v in found.items() if "on" in v and "display_name" in v}
+        parts = {name: p for name, p in (dev.peripherals or {}).items() if p}
+        plugs = {name for name, p in parts.items() if p.peripheral_type == SMART_PLUG}
+        found = {}
+        for name, p in parts.items():
+            v = {k: x.value for k, x in (p.variables or {}).items()}
+            if "on" not in v or "display_name" not in v:
+                continue
+            if v.get("dimmable") == "0":
+                v.pop("intensity", None)        # it has the variable, but no level to set
+            found[name] = {**v, "is_plug": name.partition("_")[0] in plugs}
+        return found
 
     def apply_mesh(self, req, switch):
         """Switch or dim one of them (its id), with the requests apply() takes."""

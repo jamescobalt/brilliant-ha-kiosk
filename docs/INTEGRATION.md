@@ -529,10 +529,13 @@ and their topics are under `<MQTT_BASE>/mesh/`, not under a panel's `<base>`:
 |---|---|---|---|
 | `switch` "Add \<name\>" (config), one for each device found | `<prefix>/switch/brilliant_mesh/<id>_added/config`, `brilliant_mesh_<id>_added` | `mesh/<id>/added`: `ON`/`OFF` | `mesh/<id>/added/set` `ON`/`OFF` |
 | `light`, a Smart Dimmer that was added (peripheral type 27) | `<prefix>/light/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON as for the wired lights | `mesh/<id>/set` JSON as for the wired lights |
-| `switch` (outlet), a Smart Plug that was added (peripheral type 83) | `<prefix>/switch/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON `{"state": "ON"/"OFF"}` | `mesh/<id>/set` JSON `{"state": "ON"/"OFF"}` |
+| `switch` (outlet), a Smart Plug that was added | `<prefix>/switch/brilliant_mesh/<id>/config`, `brilliant_mesh_<id>` | `mesh/<id>/state` JSON `{"state": "ON"/"OFF"}` | `mesh/<id>/set` JSON `{"state": "ON"/"OFF"}` |
 
-`<id>` is the peripheral's name on `ble_mesh` (lowercase hex). A device is offered when it has the
-variables `on` and `display_name`; one with `intensity` is a dimmer. A Smart Dimmer's level is
+`<id>` is the peripheral's name on `ble_mesh` (lowercase hex). A Smart Plug has two there: `<hex>`
+(type 83) with its settings, and `<hex>_0`, its outlet, which is the one that is offered (type 27 when
+it was set up as a light in the Brilliant app, else 40; both become an outlet in Home Assistant).
+A device is offered when it has the variables `on` and `display_name`; one with `intensity`, and
+without `dimmable` at `0`, is a dimmer. A Smart Dimmer's level is
 written on a scale of 0 to 1000, or to its `max_intensity_value` if it reports one. Nothing is
 published for a device, apart from its "Add" switch, until that switch is turned on. Turning it off
 publishes an empty discovery config for the light or outlet. Retained commands are ignored.

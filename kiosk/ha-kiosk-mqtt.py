@@ -102,7 +102,7 @@ def gb_suffix(n):
 
 
 GANGBOX = re.compile(r"gangbox_peripheral_(\d+)")
-MESH_ID = re.compile(r"[0-9a-f]{8,64}")     # a Smart Dimmer or Smart Plug, as the bus names it
+MESH_ID = re.compile(r"[0-9a-f]{8,64}(_\d{1,2})?")     # a Smart Dimmer, or the outlet of a Smart Plug (<id>_0)
 MESH_SETTLE = 15        # s after connecting before a panel serves them: the others' words are still arriving
 MESH_FAILS = 3          # looks in a row that could not read them before a panel steps back for another
 MESH_REFRESH = 600      # s after which the serving panel says again what there is

@@ -23,6 +23,8 @@ from tests.test_kiosk_discovery_withdraw import _kiosk_mqtt
 from tests.test_kiosk_overrides import mqtt_mod  # noqa: F401  (fixture)
 
 RECESSED, HALL, HEATER = "0a" * 16, "0b" * 16, "0c" * 16
+OUTLET = f"{HEATER}_0"  # of the Smart Plug HEATER, which is an entry of its own on the bus
+FAN = "0e" * 16  # another Smart Plug
 ROOT = "brilliant_kiosk"
 LIGHT = "homeassistant/light/brilliant_mesh/{}/config"
 PLUG = "homeassistant/switch/brilliant_mesh/{}/config"
@@ -323,34 +325,34 @@ def test_a_smart_plug_is_a_switch_for_home_assistant_and_not_a_light(
 ) -> None:
     """It may feed anything. A wall switch that cannot be dimmed stays a light."""
     k = _with_mesh(mqtt_mod, tmp_path)
-    k.control.switches[HEATER] = {"display_name": "Heater", "on": "1", "is_plug": True}
-    _hear(k, f"{ROOT}/mesh/{HEATER}/added", "ON", retain=True)
+    k.control.switches[OUTLET] = {"display_name": "Heater", "on": "1", "is_plug": True}
+    _hear(k, f"{ROOT}/mesh/{OUTLET}/added", "ON", retain=True)
     k._poll_mesh()
     k._poll_mesh()
     said = _said(k)
-    assert LIGHT.format(HEATER) not in said
-    plug = json.loads(said[PLUG.format(HEATER)])
+    assert LIGHT.format(OUTLET) not in said
+    plug = json.loads(said[PLUG.format(OUTLET)])
     assert (plug["name"], plug["device_class"]) == ("Heater", "outlet")
-    assert plug["unique_id"] == f"brilliant_mesh_{HEATER}"
-    assert plug["device"] == json.loads(said[ADD.format(HEATER)])["device"]
+    assert plug["unique_id"] == f"brilliant_mesh_{OUTLET}"
+    assert plug["device"] == json.loads(said[ADD.format(OUTLET)])["device"]
     # what it says of its state is what the discovery tells Home Assistant to look for
     assert plug["value_template"] == "{{ value_json.state }}"
     assert json.loads(said[plug["state_topic"]])["state"] == plug["state_on"]
     for command in (plug["payload_off"], plug["payload_on"]):
         _hear(k, plug["command_topic"], command)
-    assert k.control.sent == [({"on": False}, HEATER), ({"on": True}, HEATER)]
-    _hear(k, f"{ROOT}/mesh/{HEATER}/added/set", "OFF")
+    assert k.control.sent == [({"on": False}, OUTLET), ({"on": True}, OUTLET)]
+    _hear(k, f"{ROOT}/mesh/{OUTLET}/added/set", "OFF")
     k._poll_mesh()
-    assert _said(k)[PLUG.format(HEATER)] == ""
-    _hear(k, f"{ROOT}/mesh/{HEATER}/added/set", "ON")
+    assert _said(k)[PLUG.format(OUTLET)] == ""
+    _hear(k, f"{ROOT}/mesh/{OUTLET}/added/set", "ON")
     k._poll_mesh()
-    assert json.loads(_said(k)[PLUG.format(HEATER)])["name"] == "Heater"
-    del k.control.switches[HEATER]  # removed in Brilliant's app
+    assert json.loads(_said(k)[PLUG.format(OUTLET)])["name"] == "Heater"
+    del k.control.switches[OUTLET]  # removed in Brilliant's app
     for _ in range(mqtt_mod.MESH_GONE):
         k._poll_mesh()
     said = _said(k)
-    assert (said[PLUG.format(HEATER)], said[ADD.format(HEATER)]) == ("", "")
-    assert LIGHT.format(HEATER) not in said
+    assert (said[PLUG.format(OUTLET)], said[ADD.format(OUTLET)]) == ("", "")
+    assert LIGHT.format(OUTLET) not in said
 
 
 def test_a_panel_just_connected_waits_for_the_others_words(
@@ -921,12 +923,24 @@ def test_the_bridge_finds_and_switches_them_on_the_mesh_device(
     parts = {
         RECESSED: {k: _variable(v) for k, v in SWITCHES[RECESSED].items()},
         HALL: {k: _variable(v) for k, v in SWITCHES[HALL].items()},
-        HEATER: {k: _variable(v) for k, v in SWITCHES[HALL].items()},
+        # Smart Plugs as they were read on real ones: the settings, and the outlet. Set up as a
+        # light in Brilliant's app, it has a level that nobody can set.
+        HEATER: {"display_name": _variable("Heater"), "firmware_version": _variable("1")},
+        OUTLET: {
+            "display_name": _variable("Heater"),
+            "on": _variable("0"),
+            "dimmable": _variable("0", settable=False),
+            "intensity": _variable("1000", settable=False),
+        },
+        FAN: {"display_name": _variable("Fan"), "firmware_version": _variable("1")},
+        f"{FAN}_0": {"display_name": _variable("Fan"), "on": _variable("1")},
         "configuration": {"name": _variable("x")},
         "empty": None,
     }
     peripherals: dict[str, Any] = {
-        n: SimpleNamespace(variables=v, peripheral_type=83 if n == HEATER else 27)
+        n: SimpleNamespace(
+            variables=v, peripheral_type={HEATER: 83, FAN: 83, f"{FAN}_0": 40}.get(n, 27)
+        )
         for n, v in parts.items()
     }
     peripherals["missing"] = None
@@ -948,18 +962,24 @@ def test_the_bridge_finds_and_switches_them_on_the_mesh_device(
     assert control.mesh() == {
         RECESSED: {**SWITCHES[RECESSED], "is_plug": False},
         HALL: {**SWITCHES[HALL], "is_plug": False},
-        HEATER: {**SWITCHES[HALL], "is_plug": True},  # by Brilliant's own type for it
+        # one device each, a plug by Brilliant's own type for the entry with its settings
+        OUTLET: {"display_name": "Heater", "on": "0", "dimmable": "0", "is_plug": True},
+        f"{FAN}_0": {"display_name": "Fan", "on": "1", "is_plug": True},
     }
     control.apply_mesh({"brightness": 40}, RECESSED)
     control.apply_mesh({"step": 9}, RECESSED)  # it is off: a step up from nothing
     control.apply_mesh({"toggle": True}, HALL)
     control.apply_mesh({"brightness": 40}, HALL)  # it has no level
     control.apply_mesh({}, HALL)
+    control.apply_mesh({"on": True}, OUTLET)
+    control.apply_mesh({"brightness": 40}, OUTLET)
     assert calls == [
         (RECESSED, {"intensity": "400", "on": "1"}),  # a Smart Dimmer counts to 1000
         (RECESSED, {"intensity": "90", "on": "1"}),
         (HALL, {"on": "0"}),
         (HALL, {"on": "1"}),
+        (OUTLET, {"on": "1"}),
+        (OUTLET, {"on": "1"}),
     ]
     with pytest.raises(KeyError):
         control.apply_mesh({"on": True}, "0d" * 16)
